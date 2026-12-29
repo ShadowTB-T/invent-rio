@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<title>Inventário Soares & Simões</title>
+<meta name="claude:search" content="Aplicação de contagem de inventário para tablets. Importa-se a lista de referências, pesquisa-se cada referência, introduz-se a quantidade num teclado grande e exporta-se o resultado para Excel.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#141414">
+<style>
+:root{--o:#f26a0a;--bg:#f4f3f1;--card:#fff;--tx:#141414;--mu:#666;--ln:#ddd9d4}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--card:#1c1c1c;--tx:#f3f3f3;--mu:#a5a5a5;--ln:#333}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:18px/1.4 system-ui,sans-serif}
+header{background:#141414;color:#fff;padding:12px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:4px solid var(--o)}
+header b{margin-right:auto}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:12px}
+button{cursor:pointer;min-height:52px}
+header button{background:transparent;color:#fff;border-color:#555}
+header button.on,.pri{background:var(--o)!important;border-color:var(--o)!important;color:#141414!important;font-weight:700}
+main{padding:14px;max-width:1100px;margin:auto}
+#status{font-size:14px;color:var(--mu);margin:0 0 10px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:720px){.cols{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:14px;min-width:0}
+input.w,textarea,select.w{width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.row>*{flex:1;min-width:0}
+.item{display:block;width:100%;text-align:left;margin-top:6px}
+.item small,.mu{color:var(--mu);font-size:14px;display:block}
+.item.done{border-left:6px solid var(--o)}
+#qty{font-size:34px;text-align:right;font-weight:700;margin:8px 0;padding:8px 14px;border:2px solid var(--o);border-radius:10px;overflow-wrap:anywhere}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pad button{font-size:26px;min-height:64px}
+.line{display:flex;gap:8px;align-items:center;border-top:1px solid var(--ln);padding:8px 0}
+.line span{flex:1;min-width:0;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><b>Inventário · Soares &amp; Simões</b>
+<button id="tCount" class="on">Contar</button><button id="tList">Contagens</button><button id="tAdmin">Gestão</button></header>
+<main>
+<p id="status"></p>
+
+<section id="vCount" class="cols">
+ <div class="card">
+  <input id="q" class="w" type="search" placeholder="Pesquisar referência ou designação" autocomplete="off">
+  <div id="results"></div>
+  <button id="add" class="w" style="width:100%;margin-top:8px" hidden></button>
+  <div id="newForm" hidden>
+   <p class="mu">Referência que não está na lista</p>
+   <input id="nRef" class="w" placeholder="Referência" autocomplete="off">
+   <input id="nDesc" class="w" placeholder="Designação (opcional)" style="margin-top:8px">
+   <div class="row"><button id="nCancel">Cancelar</button><button id="nOk" class="pri">Continuar</button></div>
+  </div>
+ </div>
+ <div class="card">
+  <p id="none" class="mu">Escolha uma referência para introduzir o stock.</p>
+  <div id="entry" hidden>
+   <strong id="eRef" style="font-size:24px;overflow-wrap:anywhere"></strong><span id="eDesc" class="mu"></span>
+   <span id="ePrev" class="mu"></span>
+   <div id="qty">0</div>
+   <select id="unit" class="w" aria-label="Unidade"></select>
+   <div class="pad row" id="pad" style="display:grid"></div>
+   <div class="row"><button id="cancel">Cancelar</button><button id="replace" hidden>Substituir</button><button id="save" class="pri">Guardar</button></div>
+  </div>
+  <p id="msg" role="status"></p>
+ </div>
+</section>
+
+<section id="vList" class="card" hidden>
+ <div class="row" style="margin-top:0"><button id="expT" class="pri">Exportar totais</button><button id="expD">Exportar detalhe</button></div>
+ <textarea id="csvOut" rows="6" hidden readonly></textarea>
+ <p id="summary" class="mu"></p>
+ <div id="lines"></div>
+</section>
+
+<section id="vAdmin" class="card" hidden>
+ <h3 style="margin-top:0">Lista de referências</h3>
+ <p class="mu">Colunas: Referência, Designação (opcional), Unidade (opcional). Carregue um Excel/CSV ou cole as células do Excel. A nova lista substitui a anterior.</p>
+ <input id="file" type="file" accept=".xlsx,.xls,.csv,.txt" class="w">
+ <textarea id="paste" rows="7" placeholder="Colar aqui as células do Excel" style="margin-top:8px"></textarea>
+ <div class="row"><button id="imp" class="pri">Importar lista colada</button><button id="demo">Experimentar com exemplos</button></div>
+ <h3>Nome deste tablet</h3>
+ <input id="tname" class="w" placeholder="Ex.: Tablet 1">
+ <h3>Juntar os tablets (no computador)</h3>
+ <p class="mu">Escolha de uma vez os ficheiros de <b>detalhe</b> de todos os tablets. Sai um único ficheiro de totais.</p>
+ <input id="merge" type="file" accept=".csv" multiple class="w">
+ <h3>Novo inventário</h3>
+ <p class="mu">Apaga todas as contagens. Exporte primeiro.</p>
+ <button id="wipe">Apagar contagens</button>
+ <p id="amsg" role="status"></p>
+</section>
+</main>
+<script src="xlsx.full.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const SHARDS=32;
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
+let db=null,dl=null,demo=false,cur=null,typed="";
+let refs=store.get("inv_refs",[]),remote={},pending=store.get("inv_pending",{}),local=store.get("inv_local",{}),demoE={};
+const norm=s=>String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[\s.\-_/]/g,"");
+const fmt=n=>String(Math.round(n*1000)/1000).replace(".",",");
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function all(){if(demo)return demoE;return db?Object.assign({},remote,pending):local}
+function entries(){return Object.entries(all()).filter(([,e])=>!e.del).sort((a,b)=>b[1].t-a[1].t)}
+function known(){
+ const m=new Map(refs.map(r=>[r.r,r]));
+ for(const [,e] of entries())if(!m.has(e.r))m.set(e.r,{r:e.r,d:e.d||"",u:e.u,nova:1});
+ return[...m.values()];
+}
+function status(){
+ const n=Object.keys(pending).length;
+ $("status").textContent=(demo?"MODO DE EXEMPLO: nada é guardado. ":($("tname").value||"Tablet sem nome")+". ")+refs.length+" referências."+(db&&n?" "+n+" contagem(ns) por enviar.":"");
+}
+const shard=id=>"s"+([...id].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7)%SHARDS);
+let chain=Promise.resolve();
+function flush(){
+ chain=chain.then(async()=>{
+  if(!db)return;
+  for(const [id,e] of Object.entries(pending)){
+   try{
+    await db.doc("counts/"+shard(id)).update({e:{[id]:e}});
+    remote[id]=e;if(pending[id]===e)delete pending[id];store.set("inv_pending",pending);
+   }catch(err){$("msg").textContent="Ainda não foi enviado. Volta a tentar sozinho; não feche a página.";break}
+  }
+  status();
+ });
+}
+function put(id,e){
+ if(demo)demoE[id]=e;
+ else if(db){pending[id]=e;store.set("inv_pending",pending);flush()}
+ else{local[id]=e;if(!store.set("inv_local",local))$("msg").textContent="Este aparelho não está a guardar. Exporte já."}
+ render();
+}
+function search(){
+ const box=$("results"),raw=$("q").value.trim(),q=norm(raw),list=known();box.textContent="";
+ const add=$("add");add.hidden=!q||!$("newForm").hidden||list.some(r=>r.r.toLowerCase()===raw.toLowerCase());
+ add.textContent="+ Adicionar «"+raw+"»";
+ if(!q){if(!list.length)box.append(el("p","Ainda não há referências. Vá a Gestão para as importar.","mu"));return}
+ const hits=list.filter(r=>norm(r.r).includes(q)||norm(r.d||"").includes(q))
+  .sort((a,b)=>norm(b.r).startsWith(q)-norm(a.r).startsWith(q));
+ const done=new Set(entries().map(([,e])=>e.r));
+ for(const r of hits.slice(0,40)){
+  const x=el("button",null,"item"+(done.has(r.r)?" done":""));
+  x.append(el("strong",r.r),el("small",[r.d,r.nova?"nova":"",done.has(r.r)?"já contada":""].filter(Boolean).join(" · ")));
+  x.onclick=()=>{hideNew();open(r)};box.append(x);
+ }
+ if(!hits.length)box.append(el("p","Referência não encontrada.","mu"));
+ if(hits.length>40)box.append(el("p","Há mais "+(hits.length-40)+". Escreva mais caracteres.","mu"));
+}
+function hideNew(){$("newForm").hidden=true}
+$("add").onclick=()=>{close();$("newForm").hidden=false;$("nRef").value=$("q").value.trim();$("nDesc").value="";$("add").hidden=true;$("nDesc").focus()};
+$("nCancel").onclick=()=>{hideNew();search()};
+$("nOk").onclick=()=>{
+ const ref=$("nRef").value.trim();if(!ref){$("nRef").focus();return}
+ const found=known().find(r=>r.r.toLowerCase()===ref.toLowerCase());
+ hideNew();open(found||{r:ref,d:$("nDesc").value.trim(),u:"",nova:1});search();
+};
+function prev(){
+ const t=cur?totals(cur.r):"";
+ $("ePrev").textContent=t?"Já contado: "+t+". Somar junta ao que existe; Substituir fica só o novo valor.":"";
+ $("replace").hidden=!t;$("save").textContent=t?"Somar":"Guardar";
+}
+function totals(ref){const t={};for(const [,e] of entries())if(e.r===ref)t[e.u]=(t[e.u]||0)+e.n;return Object.entries(t).map(([u,n])=>fmt(n)+" "+u).join(" + ")}
+function open(r){
+ cur=r;typed="";$("entry").hidden=false;$("none").hidden=true;$("msg").textContent="";
+ $("eRef").textContent=r.r;$("eDesc").textContent=r.d||"";
+ prev();
+ const u=(r.u||"").trim().toLowerCase(),steel=/^(AF|FE|AG|FG|AI|FT)/i.test(r.r.trim());
+ const opts=steel?[["kg","kg (aço)"]]:[["CT","CT (cento)"],["un","un (unidades)"]];
+ if(!steel&&u!=="ct"&&!u.startsWith("un"))opts.unshift(["","Escolha: CT ou unidades"]);
+ $("unit").replaceChildren(...opts.map(([v,t])=>new Option(t,v)));
+ $("unit").value=steel?"kg":u==="ct"?"CT":u.startsWith("un")?"un":"";
+ $("qty").textContent="0";$("entry").scrollIntoView({block:"nearest"});
+}
+function close(){cur=null;$("entry").hidden=true;$("none").hidden=false}
+for(const k of["7","8","9","4","5","6","1","2","3",",","0","⌫"]){
+ const b=el("button",k);
+ b.onclick=()=>{
+  if(k==="⌫")typed=typed.slice(0,-1);
+  else if(k===","){if(!typed.includes(","))typed=(typed||"0")+","}
+  else if(typed.length<10)typed=typed==="0"?k:typed+k;
+  $("qty").textContent=typed||"0";
+ };
+ $("pad").append(b);
+}
+function save(replace){
+ if(!typed){$("msg").textContent="Introduza a quantidade (0 também conta).";return}
+ if(!$("unit").value){$("msg").textContent="Escolha a unidade: CT ou unidades.";return}
+ const n=parseFloat(typed.replace(",","."));
+ const e={r:cur.r,n,u:$("unit").value,t:Date.now()};
+ if(cur.nova){e.d=cur.d||"";e.nova=1}
+ const old=replace?entries().filter(([,x])=>x.r===cur.r):[];
+ const text=(replace?"Substituído: ":"Guardado: ")+cur.r+" = "+fmt(n)+" "+e.u;
+ close();$("q").value="";$("msg").textContent=text;
+ put(Date.now().toString(36)+Math.random().toString(36).slice(2,7),e);
+ for(const [id,x] of old)put(id,{...x,del:1});
+ $("q").focus();
+}
+$("save").onclick=()=>save(false);
+$("replace").onclick=()=>save(true);
+$("cancel").onclick=close;
+$("q").oninput=search;
+function render(){
+ status();search();if(cur)prev();
+ const list=entries(),box=$("lines");box.textContent="";
+ $("summary").textContent=new Set(list.map(([,e])=>e.r)).size+" de "+known().length+" referências contadas · "+list.length+" registos"+(list.length>200?" (a mostrar os 200 mais recentes)":"");
+ for(const [id,e] of list.slice(0,200)){
+  const line=el("div",null,"line"),s=el("span");
+  s.append(el("strong",e.r+" — "+fmt(e.n)+" "+e.u),el("span",new Date(e.t).toLocaleString("pt-PT"),"mu"));
+  const b=el("button","Anular");
+  b.onclick=()=>{if(b.textContent==="Anular"){b.textContent="Confirmar";return}put(id,{...e,del:1})};
+  line.append(s,b);box.append(line);
+ }
+}
+const cell=v=>{let s=String(v??"");if(/^[=+@\-]/.test(s))s="'"+s;return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+function exportCsv(name,rows){
+ const data="\ufeff"+rows.map(r=>r.map(cell).join(";")).join("\r\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"text/csv;charset=utf-8"}));
+ a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+const tag=()=>($("tname").value.trim()||"tablet").replace(/[^\p{L}\p{N}]+/gu,"-");
+function readCsv(t){
+ const rows=[];let r=[],c="",q=false;t=t.replace(/^\ufeff/,"");
+ for(let i=0;i<t.length;i++){const x=t[i];
+  if(q){if(x==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=x}
+  else if(x==='"')q=true;else if(x===";"){r.push(c);c=""}
+  else if(x==="\n"){r.push(c.replace(/\r$/,""));rows.push(r);r=[];c=""}else c+=x}
+ if(c||r.length){r.push(c);rows.push(r)}
+ return rows;
+}
+$("merge").onchange=async ev=>{
+ const seen=new Set(),m=new Map(),bad=[];
+ for(const f of ev.target.files){
+  const [h,...rows]=readCsv(await f.text());
+  if(!h||h[0]!=="ID"){bad.push(f.name);continue}
+  for(const [id,tab,ref,desc,q,u,nova] of rows){
+   if(!ref||seen.has(id))continue;seen.add(id);
+   const k=ref+"\u0000"+u,x=m.get(k)||{ref,desc,u,n:0,tabs:new Set(),nova};
+   x.n+=parseFloat(q.replace(",","."));x.tabs.add(tab);m.set(k,x);
+  }
+ }
+ ev.target.value="";
+ if(bad.length){$("amsg").textContent="Não juntei nada. Estes ficheiros não são de detalhe: "+bad.join(", ");return}
+ const un=v=>v.replace(/^'/,"");
+ exportCsv("inventario_geral_"+today()+".csv",[["Referência","Designação","Quantidade","Unidade","Nova","Tablets","Verificar"],
+  ...[...m.values()].map(x=>[un(x.ref),un(x.desc),fmt(x.n),x.u,x.nova,[...x.tabs].join(", "),x.tabs.size>1?"Contada em vários tablets":""])]);
+ $("amsg").textContent="Juntei "+seen.size+" registos.";
+};
+const today=()=>new Date().toISOString().slice(0,10);
+$("expD").onclick=()=>exportCsv("inventario_detalhe_"+tag()+"_"+today()+".csv",[["ID","Tablet","Referência","Designação","Quantidade","Unidade","Nova","Data/hora"],...(()=>{const d=new Map(known().map(r=>[r.r,r]));return entries().map(([id,e])=>[tag()+"-"+id,tag(),e.r,d.get(e.r)?.d||"",fmt(e.n),e.u,d.get(e.r)?.nova?"Sim":"",new Date(e.t).toLocaleString("pt-PT")])})()]);
+$("expT").onclick=()=>{
+ const m=new Map();for(const [,e] of entries()){const k=e.r+"\u0000"+e.u;m.set(k,(m.get(k)||0)+e.n)}
+ const d=new Map(known().map(r=>[r.r,r])),seen=new Set(),rows=[["Referência","Designação","Quantidade","Unidade","Nova"]];
+ for(const [k,n] of m){const [r,u]=k.split("\u0000");seen.add(r);rows.push([r,d.get(r)?.d||"",fmt(n),u,d.get(r)?.nova?"Sim":""])}
+ for(const r of refs)if(!seen.has(r.r))rows.push([r.r,r.d||"","","",""]);
+ exportCsv("inventario_totais_"+tag()+"_"+today()+".csv",rows);
+};
+function parseRows(rows){
+ rows=rows.map(r=>r.map(c=>String(c??"").trim())).filter(r=>r.some(Boolean));
+ if(!rows.length)return[];
+ const h=rows[0].map(norm),find=re=>h.findIndex(x=>re.test(x));
+ let r=find(/^(ref|referencia|codigo|artigo)/),d=find(/^(design|descri)/),u=find(/^(un|unid|unidade)$/);
+ if(r>=0)rows=rows.slice(1);else{r=0;d=1;u=2}
+ const m=new Map();
+ for(const x of rows)if(x[r])m.set(x[r],{r:x[r],d:(d>=0&&x[d])||"",u:(u>=0&&x[u])||""});
+ return[...m.values()];
+}
+async function saveRefs(list){
+ if(!list.length){$("amsg").textContent="Não encontrei referências.";return}
+ demo=false;$("amsg").textContent="A guardar "+list.length+" referências…";
+ try{
+  if(db){
+   const v=Date.now().toString(36),parts=Math.ceil(list.length/500);
+   for(let i=0;i<parts;i++)await db.doc("refs/"+v+"-"+i).set({items:list.slice(i*500,i*500+500)});
+   await db.doc("meta/refs").set({v,parts});
+  }
+  refs=list;const kept=store.set("inv_refs",list);
+  $("amsg").textContent="Lista importada: "+list.length+" referências."+(!db&&!kept?" Atenção: não coube neste aparelho.":"");
+ }catch{$("amsg").textContent="Não foi possível guardar a lista. Verifique a ligação e a sua permissão."}
+ render();
+}
+$("imp").onclick=()=>saveRefs(parseRows($("paste").value.split(/\r?\n/).map(l=>l.split(l.includes("\t")?"\t":";"))));
+$("file").onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{
+  if(!window.XLSX)throw 0;
+  const text=/\.(csv|txt)$/i.test(f.name);
+  const wb=text?XLSX.read(await f.text(),{type:"string",raw:true}):XLSX.read(await f.arrayBuffer(),{type:"array"});
+  await saveRefs(parseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:""})));
+ }catch{$("amsg").textContent="Não consegui ler o ficheiro. Copie as células no Excel e cole em baixo."}
+ e.target.value="";
+};
+$("demo").onclick=()=>{demo=true;demoE={};refs=[{r:"EXEMPLO-001",d:"Mola de compressão (exemplo)",u:"CT"},{r:"EXEMPLO-002",d:"Mola de tração (exemplo)",u:"un"},{r:"EXEMPLO-003",d:"Mola zig-zag (exemplo)",u:"kg"}];$("q").value="exemplo";tab("Count");render()};
+$("wipe").onclick=async()=>{
+ const b=$("wipe");if(b.textContent!=="Confirmar: apagar tudo"){b.textContent="Confirmar: apagar tudo";return}
+ b.textContent="Apagar contagens";
+ try{
+  if(demo)demoE={};
+  else{if(db){await chain;for(let i=0;i<SHARDS;i++)await db.doc("counts/s"+i).set({e:{}})}
+   remote={};pending={};local={};store.set("inv_pending",{});store.set("inv_local",{})}
+  $("amsg").textContent="Contagens apagadas.";
+ }catch{$("amsg").textContent="Não foi possível apagar tudo. Verifique a ligação."}
+ render();
+};
+function tab(n){for(const x of["Count","List","Admin"]){$("v"+x).hidden=x!==n;$("t"+x).className=x===n?"on":""}$("vCount").style.display=n==="Count"?"":"none";if(n==="List")render()}
+for(const x of["Count","List","Admin"])$("t"+x).onclick=()=>tab(x);
+$("tname").value=store.get("inv_tname","");$("tname").oninput=()=>{store.set("inv_tname",$("tname").value);status()};
+render();
+navigator.storage?.persist?.();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
