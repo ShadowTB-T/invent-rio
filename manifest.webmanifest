@@ -1,1 +1,1 @@
-{"name":"Inventário Soares & Simões","short_name":"Inventário","start_url":"./","display":"standalone","background_color":"#141414","theme_color":"#141414","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"name":"Inventário Soares & Simões","short_name":"Inventário","start_url":"./","display":"standalone","orientation":"portrait","background_color":"#141414","theme_color":"#141414","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}

@@ -36,6 +36,21 @@ input.w,textarea,select.w{width:100%}
 .line{display:flex;gap:8px;align-items:center;border-top:1px solid var(--ln);padding:8px 0}
 .line span{flex:1;min-width:0;overflow-wrap:anywhere}
 [hidden]{display:none!important}
+.line.off strong{text-decoration:line-through;color:var(--mu)}
+@media(orientation:portrait){
+ .cols{grid-template-columns:1fr}
+ .cols>.card:last-child{order:-1}
+ .cols:has(#entry:not([hidden]))>.card:first-child{display:none}
+ .cols:has(#entry[hidden]):has(#msg:empty)>.card:last-child{display:none}
+ #none{display:none}
+ #msg{margin:4px 0;font-weight:700}
+ input,select,button{font-size:20px}
+ header button{min-width:110px}
+ #qty{font-size:48px}
+ #pad button{font-size:34px;min-height:max(64px,9vh)}
+ #save,#replace,#cancel{min-height:72px}
+ .item{min-height:68px}
+}
 </style>
 </head>
 <body>
@@ -67,11 +82,12 @@ input.w,textarea,select.w{width:100%}
    <div class="row"><button id="cancel">Cancelar</button><button id="replace" hidden>Substituir</button><button id="save" class="pri">Guardar</button></div>
   </div>
   <p id="msg" role="status"></p>
+  <button id="undo" style="width:100%" hidden>Anular este registo</button>
  </div>
 </section>
 
 <section id="vList" class="card" hidden>
- <div class="row" style="margin-top:0"><button id="expT" class="pri">Exportar totais</button><button id="expD">Exportar detalhe</button></div>
+ <div class="row" style="margin-top:0"><button id="expT" class="pri">Exportar totais</button></div>
  <textarea id="csvOut" rows="6" hidden readonly></textarea>
  <p id="summary" class="mu"></p>
  <div id="lines"></div>
@@ -86,7 +102,7 @@ input.w,textarea,select.w{width:100%}
  <h3>Nome deste tablet</h3>
  <input id="tname" class="w" placeholder="Ex.: Tablet 1">
  <h3>Juntar os tablets (no computador)</h3>
- <p class="mu">Escolha de uma vez os ficheiros de <b>detalhe</b> de todos os tablets. Sai um único ficheiro de totais.</p>
+ <p class="mu">Escolha de uma vez os ficheiros de <b>totais</b>, um por tablet. Sai um único ficheiro de totais.</p>
  <input id="merge" type="file" accept=".csv" multiple class="w">
  <h3>Novo inventário</h3>
  <p class="mu">Apaga todas as contagens. Exporte primeiro.</p>
@@ -111,6 +127,7 @@ function known(){
  for(const [,e] of entries())if(!m.has(e.r))m.set(e.r,{r:e.r,d:e.d||"",u:e.u,nova:1});
  return[...m.values()];
 }
+const history=()=>Object.entries(all()).sort((a,b)=>b[1].t-a[1].t);
 function status(){
  const n=Object.keys(pending).length;
  $("status").textContent=(demo?"MODO DE EXEMPLO: nada é guardado. ":($("tname").value||"Tablet sem nome")+". ")+refs.length+" referências."+(db&&n?" "+n+" contagem(ns) por enviar.":"");
@@ -166,14 +183,11 @@ function prev(){
 }
 function totals(ref){const t={};for(const [,e] of entries())if(e.r===ref)t[e.u]=(t[e.u]||0)+e.n;return Object.entries(t).map(([u,n])=>fmt(n)+" "+u).join(" + ")}
 function open(r){
- cur=r;typed="";$("entry").hidden=false;$("none").hidden=true;$("msg").textContent="";
+ cur=r;typed="";$("undo").hidden=true;$("entry").hidden=false;$("none").hidden=true;$("msg").textContent="";
  $("eRef").textContent=r.r;$("eDesc").textContent=r.d||"";
  prev();
- const u=(r.u||"").trim().toLowerCase(),steel=/^(AF|FE|AG|FG|AI|FT)/i.test(r.r.trim());
- const opts=steel?[["kg","kg (aço)"]]:[["CT","CT (cento)"],["un","un (unidades)"]];
- if(!steel&&u!=="ct"&&!u.startsWith("un"))opts.unshift(["","Escolha: CT ou unidades"]);
- $("unit").replaceChildren(...opts.map(([v,t])=>new Option(t,v)));
- $("unit").value=steel?"kg":u==="ct"?"CT":u.startsWith("un")?"un":"";
+ const steel=/^(AF|FE|AG|FG|AI|FT)/i.test(r.r.trim());
+ $("unit").replaceChildren(steel?new Option("kg (aço)","kg"):new Option("un (unidades)","un"));
  $("qty").textContent="0";$("entry").scrollIntoView({block:"nearest"});
 }
 function close(){cur=null;$("entry").hidden=true;$("none").hidden=false}
@@ -196,8 +210,14 @@ function save(replace){
  const old=replace?entries().filter(([,x])=>x.r===cur.r):[];
  const text=(replace?"Substituído: ":"Guardado: ")+cur.r+" = "+fmt(n)+" "+e.u;
  close();$("q").value="";$("msg").textContent=text;
- put(Date.now().toString(36)+Math.random().toString(36).slice(2,7),e);
- for(const [id,x] of old)put(id,{...x,del:1});
+ const id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+ put(id,e);
+ for(const [o,x] of old)put(o,{...x,del:1,sub:1});
+ $("undo").hidden=false;
+ $("undo").onclick=()=>{
+  put(id,{...e,del:1});for(const [o,x] of old)put(o,x);
+  $("undo").hidden=true;$("msg").textContent="Anulado: "+e.r+" = "+fmt(n)+" "+e.u;
+ };
  $("q").focus();
 }
 $("save").onclick=()=>save(false);
@@ -206,14 +226,18 @@ $("cancel").onclick=close;
 $("q").oninput=search;
 function render(){
  status();search();if(cur)prev();
- const list=entries(),box=$("lines");box.textContent="";
- $("summary").textContent=new Set(list.map(([,e])=>e.r)).size+" de "+known().length+" referências contadas · "+list.length+" registos"+(list.length>200?" (a mostrar os 200 mais recentes)":"");
- for(const [id,e] of list.slice(0,200)){
-  const line=el("div",null,"line"),s=el("span");
-  s.append(el("strong",e.r+" — "+fmt(e.n)+" "+e.u),el("span",new Date(e.t).toLocaleString("pt-PT"),"mu"));
-  const b=el("button","Anular");
-  b.onclick=()=>{if(b.textContent==="Anular"){b.textContent="Confirmar";return}put(id,{...e,del:1})};
-  line.append(s,b);box.append(line);
+ const list=entries(),rows=history(),box=$("lines");box.textContent="";
+ $("summary").textContent=new Set(list.map(([,e])=>e.r)).size+" de "+known().length+" referências contadas · "+list.length+" registos válidos"+(rows.length>200?" (a mostrar os 200 mais recentes)":"");
+ for(const [id,e] of rows.slice(0,200)){
+  const line=el("div",null,"line"+(e.del?" off":"")),t=el("span");
+  t.append(el("strong",e.r+" — "+fmt(e.n)+" "+e.u),el("span",(e.del?(e.sub?"SUBSTITUÍDO · ":"ANULADO · "):"")+new Date(e.t).toLocaleString("pt-PT"),"mu"));
+  line.append(t);
+  if(!e.del){
+   const x=el("button","Anular");
+   x.onclick=()=>{if(x.textContent==="Anular"){x.textContent="Confirmar";return}$("undo").hidden=true;$("msg").textContent="";put(id,{...e,del:1})};
+   line.append(x);
+  }
+  box.append(line);
  }
 }
 const cell=v=>{let s=String(v??"");if(/^[=+@\-]/.test(s))s="'"+s;return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
@@ -233,26 +257,28 @@ function readCsv(t){
  return rows;
 }
 $("merge").onchange=async ev=>{
- const seen=new Set(),m=new Map(),bad=[];
- for(const f of ev.target.files){
+ const files=[...ev.target.files],m=new Map(),tabs=new Set();ev.target.value="";
+ const stop=t=>{$("amsg").textContent="Não juntei nada. "+t};
+ for(const f of files){
+  const tab=f.name.match(/^inventario_totais_(.+)_\d{4}-\d\d-\d\d/)?.[1];
   const [h,...rows]=readCsv(await f.text());
-  if(!h||h[0]!=="ID"){bad.push(f.name);continue}
-  for(const [id,tab,ref,desc,q,u,nova] of rows){
-   if(!ref||seen.has(id))continue;seen.add(id);
+  if(!tab||!h||h[0]!=="Referência")return stop("Este não é um ficheiro de totais de um tablet: "+f.name);
+  if(tabs.has(tab))return stop("Há dois ficheiros do mesmo tablet ("+tab+"). Escolha só o mais recente.");
+  tabs.add(tab);
+  for(const [ref,desc,q,u,nova] of rows){
+   if(!ref||!q)continue;
    const k=ref+"\u0000"+u,x=m.get(k)||{ref,desc,u,n:0,tabs:new Set(),nova};
    x.n+=parseFloat(q.replace(",","."));x.tabs.add(tab);m.set(k,x);
   }
  }
- ev.target.value="";
- if(bad.length){$("amsg").textContent="Não juntei nada. Estes ficheiros não são de detalhe: "+bad.join(", ");return}
  const un=v=>v.replace(/^'/,"");
  exportCsv("inventario_geral_"+today()+".csv",[["Referência","Designação","Quantidade","Unidade","Nova","Tablets","Verificar"],
   ...[...m.values()].map(x=>[un(x.ref),un(x.desc),fmt(x.n),x.u,x.nova,[...x.tabs].join(", "),x.tabs.size>1?"Contada em vários tablets":""])]);
- $("amsg").textContent="Juntei "+seen.size+" registos.";
+ $("amsg").textContent="Juntei "+tabs.size+" tablets.";
 };
 const today=()=>new Date().toISOString().slice(0,10);
-$("expD").onclick=()=>exportCsv("inventario_detalhe_"+tag()+"_"+today()+".csv",[["ID","Tablet","Referência","Designação","Quantidade","Unidade","Nova","Data/hora"],...(()=>{const d=new Map(known().map(r=>[r.r,r]));return entries().map(([id,e])=>[tag()+"-"+id,tag(),e.r,d.get(e.r)?.d||"",fmt(e.n),e.u,d.get(e.r)?.nova?"Sim":"",new Date(e.t).toLocaleString("pt-PT")])})()]);
 $("expT").onclick=()=>{
+ if(!$("tname").value.trim()){$("summary").textContent="Primeiro dê um nome a este tablet, em Gestão.";return}
  const m=new Map();for(const [,e] of entries()){const k=e.r+"\u0000"+e.u;m.set(k,(m.get(k)||0)+e.n)}
  const d=new Map(known().map(r=>[r.r,r])),seen=new Set(),rows=[["Referência","Designação","Quantidade","Unidade","Nova"]];
  for(const [k,n] of m){const [r,u]=k.split("\u0000");seen.add(r);rows.push([r,d.get(r)?.d||"",fmt(n),u,d.get(r)?.nova?"Sim":""])}
